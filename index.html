@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>2D Minecraft Simulator</title>
+  <title>2D Mincraft Simulator</title>
   <style>
     /* Reset and crisp pixel-art viewport styling */
     * {
@@ -643,6 +643,18 @@
     body.online #btn-adventure, body.online #btn-creative, body.online #btn-online, body.online #net-panel { display:none !important; }
     body.online #btn-leave { display:block !important; }
     body.guest #action-cycle-time { display:none !important; }
+    #bw-panel { display:flex; flex-direction:column; gap:8px; border-top:2px solid #334155; padding-top:10px; }
+    #bw-panel select { font:bold 13px 'Courier New',monospace; background:#1e293b; color:#f8fafc; border:2px solid #64748b; border-radius:6px; padding:8px; }
+    #bw-shop, #bw-end { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:30; background:rgba(15,23,42,.95); border:3px solid #94a3b8; border-radius:12px; padding:14px; }
+    #bw-shop { width:min(520px,94vw); max-height:70vh; overflow:auto; }
+    .bw-head { display:flex; gap:10px; align-items:center; justify-content:space-between; margin-bottom:10px; font-size:13px; color:#fde047; }
+    #bw-shop-items { display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr)); gap:6px; }
+    #bw-shop-items button:disabled { opacity:.4; cursor:default; }
+    #bw-end { z-index:35; display:flex; flex-direction:column; gap:10px; text-align:center; min-width:260px; }
+    #bw-end h2 { margin:0; color:#facc15; }
+    #bw-start { position:fixed; left:50%; bottom:150px; transform:translateX(-50%); z-index:20; font-size:16px; padding:12px 22px; }
+    body.battle #btn-adventure, body.battle #btn-creative, body.battle #btn-online, body.battle #net-panel, body.battle #btn-battle, body.battle #bw-panel, body.battle #dim-badge, body.battle #pos-badge { display:none !important; }
+    body.battle #btn-leave { display:block !important; }
   </style>
 </head>
 <body>
@@ -679,11 +691,21 @@
 
     <div id="title-screen" role="dialog" aria-modal="true" aria-label="Main menu">
       <div class="title-card">
-        <h1>2D MINECRAFT SIMULATOR</h1>
+        <h1>2D MINCRAFT SIMULATOR</h1>
         <p>A 2D block sandbox: the Overworld, Danither, and the lair of THE FINSHERS.</p>
         <button class="pixel-btn q-btn" id="btn-continue">▶ Continue</button>
         <button class="pixel-btn q-btn" id="btn-adventure">⚔️ New Adventure<small>Start empty-handed, craft your way to the boss</small></button>
         <button class="pixel-btn" id="btn-creative">🧱 New Creative<small>Fly, unlimited blocks, instant mining, no damage</small></button>
+        <button class="pixel-btn" id="btn-battle">⚓ Respawn Anchor Battles<small>Bridge out, break their anchors, be the last team</small></button>
+        <div id="bw-panel" class="hidden">
+          <div class="net-row">
+            <select id="bw-teams" aria-label="Teams"><option value="2">1 vs 1</option><option value="4">4 teams</option></select>
+            <select id="bw-level" aria-label="Bot difficulty"><option value="easy">Easy bots</option><option value="normal">Normal bots</option></select>
+          </div>
+          <button class="pixel-btn q-btn" id="btn-bw-solo">▶ Play against bots</button>
+          <button class="pixel-btn" id="btn-bw-host">🌐 Host online battle</button>
+          <p>Friends join with <b>Play Online → Join</b>. Bots fill empty teams.</p>
+        </div>
         <button class="pixel-btn" id="btn-online">🌐 Play Online<small>Build with friends using a room code</small></button>
         <div id="net-panel" class="hidden">
           <input id="net-name" maxlength="14" placeholder="Nickname (not your real name)" aria-label="Nickname" autocomplete="off">
@@ -696,6 +718,17 @@
         <button class="pixel-btn hidden" id="btn-leave">🚪 Leave online game</button>
         <p>A/D move · Space jump · Shift sprint<br>Hold left-click to mine or attack · Right-click to place<br>1–9 or wheel to pick a slot · Q craft &amp; bag<br>E or right-click: doors · F fly (Creative)<br>M music · H this menu</p>
       </div>
+    </div>
+
+    <button class="pixel-btn q-btn hidden" id="bw-start">▶ Start match</button>
+    <div id="bw-shop" class="hidden" role="dialog" aria-label="Shop">
+      <div class="bw-head"><b>🛒 SHOP</b><span id="bw-wallet"></span><button class="pixel-btn" id="bw-shop-close">✕</button></div>
+      <div id="bw-shop-items"></div>
+    </div>
+    <div id="bw-end" class="hidden" role="dialog" aria-label="Match over">
+      <h2 id="bw-end-title"></h2>
+      <button class="pixel-btn q-btn" id="bw-again">Play again</button>
+      <button class="pixel-btn" id="bw-quit">Main menu</button>
     </div>
 
     <!-- Toast feedback message box -->
@@ -797,7 +830,7 @@
   <script>
     /**
      * =========================================================================
-     * 2D MINECRAFT SANDBOX — OVERWORLD, DANITHER & DAFINISH DIMENSION
+     * 2D MINCRAFT SANDBOX — OVERWORLD, DANITHER & DAFINISH DIMENSION
      * Single-file self-contained engine with Web Audio, Q Menu, Danither
      * Dimension & Companion, and Dafinish Dimension + THE FINSHERS Boss.
      * =========================================================================
@@ -852,7 +885,11 @@
       STONE_WALL: 39,
       BRICK_WALL: 40,
       DIRT_WALL: 41,
-      GLASS_WALL: 42
+      GLASS_WALL: 42,
+      ANCHOR: 43,
+      OBSIDIAN: 44,
+      WOOL_GREEN: 45,
+      WOOL_YELLOW: 46
     };
 
     const BLOCK_INFO = {
@@ -904,6 +941,11 @@
     addInfo(BLOCK.BRICK_WALL, 'Brick Wall', 0.45, false, { wall: BLOCK.BRICK });
     addInfo(BLOCK.DIRT_WALL, 'Dirt Wall', 0.2, false, { wall: BLOCK.DIRT });
     addInfo(BLOCK.GLASS_WALL, 'Window Wall', 0.2, false, { wall: BLOCK.GLASS });
+
+    addInfo(BLOCK.ANCHOR, 'Respawn Anchor', 1.6, false, { light: 10, drop: BLOCK.AIR });
+    addInfo(BLOCK.OBSIDIAN, 'Obsidian', 3.5, true);
+    addInfo(BLOCK.WOOL_GREEN, 'Green Wool', 0.3, true);
+    addInfo(BLOCK.WOOL_YELLOW, 'Yellow Wool', 0.3, true);
 
     const RECIPES = [
       { id: 'pick1', tier: 1, name: 'Wooden Pickaxe', desc: 'Mines 1.8x faster', outputBlock: BLOCK.PLANKS, outputCount: 0, costs: [{ block: BLOCK.PLANKS, count: 4 }] },
@@ -1603,6 +1645,28 @@
           px(1, 1, 14, 1, 'rgba(255,255,255,0.35)');
           px(1, 1, 1, 14, 'rgba(255,255,255,0.35)');
           break;
+        case BLOCK.ANCHOR:
+          px(1, 4, 14, 12, '#1e1033');
+          px(2, 5, 12, 10, '#3b1d63');
+          px(4, 1, 8, 4, '#facc15');
+          px(5, 2, 6, 2, '#fff7c2');
+          px(5, 8, 6, 5, '#c084fc');
+          px(6, 9, 4, 3, '#f5e8ff');
+          px(1, 14, 14, 2, '#0f0820');
+          break;
+        case BLOCK.OBSIDIAN:
+          px(0, 0, 16, 16, '#140b24');
+          px(2, 3, 4, 2, '#3b2163');
+          px(9, 9, 5, 3, '#2e1a4f');
+          px(11, 2, 2, 2, '#6d4aa8');
+          break;
+        case BLOCK.WOOL_GREEN:
+        case BLOCK.WOOL_YELLOW: {
+          px(0, 0, 16, 16, blockId === BLOCK.WOOL_GREEN ? '#22a550' : '#e3b112');
+          for (let y = 0; y < 16; y += 4) for (let x = (y / 4) % 2 * 2; x < 16; x += 4) px(x, y, 2, 2, 'rgba(255,255,255,0.25)');
+          px(0, 14, 16, 2, 'rgba(0,0,0,0.15)');
+          break;
+        }
         default:
           break;
       }
@@ -2751,7 +2815,7 @@
       const palette = document.getElementById('palette-grid');
       palette.innerHTML = '';
       for (const id of Object.values(BLOCK)) {
-        if (id === BLOCK.AIR || id === BLOCK.DOOR_OPEN) continue;
+        if (id === BLOCK.AIR || id === BLOCK.DOOR_OPEN || id === BLOCK.ANCHOR) continue;
         const b = document.createElement('button');
         b.type = 'button';
         b.title = BLOCK_INFO[id].name;
@@ -2793,6 +2857,7 @@
     }
 
     function setQuickMenuOpen(open) {
+      if (open && BATTLE.on) return BATTLE.toggleShop();
       state.quickMenuOpen = open;
       const backdrop = document.getElementById('quick-menu-backdrop');
       if (open) {
@@ -3065,6 +3130,7 @@
     // --- Boss ("THE FINSHERS") Combat & AI ---
     function damagePlayer(dmg, knockDirX = 0) {
       const p = state.player;
+      if (BATTLE.on) return; // battles run their own health and respawns
       if (state.mode === 'creative' || p.invulnTimer > 0) return;
       p.hp = Math.max(0, p.hp - dmg);
       p.invulnTimer = 0.75;
@@ -3328,7 +3394,7 @@
         showToast('Too far away to place a block!');
         return;
       }
-      if (!canPlaceAt(tx, ty)) return;
+      if (!canPlaceAt(tx, ty) || !BATTLE.canPlace()) return;
       if (!BLOCK_INFO[state.hotbar[state.selectedSlot].block].wall && state.mobs.some((m) => rectsOverlap(m.x, m.y, m.w, m.h, tx, ty, 1, 1))) return;
 
       const slot = state.hotbar[state.selectedSlot];
@@ -3391,7 +3457,7 @@
         return;
       }
 
-      if (tryStrikeMobAtCursor() || tryStrikeFinsherAtCursor()) {
+      if (BATTLE.strike() || tryStrikeMobAtCursor() || tryStrikeFinsherAtCursor()) {
         state.mining.progress = 0;
         return;
       }
@@ -3405,7 +3471,7 @@
       const isWall = front === BLOCK.AIR && wallAt(tileX, tileY) !== BLOCK.AIR;
       const blockId = isWall ? wallAt(tileX, tileY) : front;
       const info = BLOCK_INFO[blockId];
-      if (blockId === BLOCK.AIR || !info || !isFinite(info.hardness)) {
+      if (blockId === BLOCK.AIR || !info || !isFinite(info.hardness) || !BATTLE.canBreak(tileX, tileY, blockId)) {
         state.mining.progress = 0;
         return;
       }
@@ -3864,6 +3930,7 @@
       ['Defeat THE FINSHERS', 'Hold the blade. Dodge when it flashes gold.', () => state.finsher.defeated]
     ];
     function updateQuest() {
+      if (BATTLE.on) return BATTLE.hud();
       state.seen[state.currentDimension] = true;
       const el = document.getElementById('quest');
       let html;
@@ -3897,7 +3964,7 @@
       try { return JSON.parse(localStorage.getItem(SAVE_KEY)); } catch (e) { return null; }
     }
     function saveGame() {
-      if (!state.started || NET.role === 'guest') return;
+      if (!state.started || NET.role === 'guest' || state.mode === 'battle') return;
       const { seed, mode, pickTier, seen, step, hotbar, selectedSlot, timeOfDay, dayCount, currentDimension, worlds, player, finsher } = state;
       try {
         localStorage.setItem(SAVE_KEY, JSON.stringify({ seed, mode, pickTier, seen, step, hotbar, selectedSlot, timeOfDay, dayCount, currentDimension, worlds, player: { x: player.x, y: player.y, hp: player.hp }, finsher: { defeated: finsher.defeated } }));
@@ -3983,7 +4050,7 @@
         : isDanither
           ? JUMP_VELOCITY_DANITHER
           : JUMP_VELOCITY_OVERWORLD;
-      const fallDamageThreshold = isDafinish || isDanither ? 14.0 : 9.5;
+      const fallDamageThreshold = BATTLE.on ? 1e9 : isDafinish || isDanither ? 14.0 : 9.5;
 
       const p = state.player;
       if (state.mouse.rightDown) {
@@ -4033,7 +4100,7 @@
         if (isSolidAt(edge, feet) && clear(edge) && clear(Math.floor(p.x + 0.02)) && clear(Math.floor(p.x + p.w - 0.02))) p.y = newY;
       }
 
-      const flying = state.mode === 'creative' && state.flying;
+      const flying = (state.mode === 'creative' && state.flying) || (BATTLE.on && BATTLE.debug().me.out);
       if (flying) {
         p.vy = state.quickMenuOpen ? 0 : ((state.keys.down ? 1 : 0) - (state.keys.jump ? 1 : 0)) * (state.keys.sprint ? 17 : 10);
         if (p.vx) p.vx = Math.sign(p.vx) * Math.abs(p.vx) * (Math.abs(p.vx) <= MOVE_SPEED * SPRINT_MULTIPLIER ? 1 : 0.9);
@@ -4070,7 +4137,8 @@
         p.fallStartY = p.y;
       }
 
-      if (p.y > WORLD_HEIGHT - 2.5) {
+      BATTLE.update(dt);
+      if (!BATTLE.on && p.y > WORLD_HEIGHT - 2.5) {
         const w = state.worlds[state.currentDimension];
         p.x = w.homeX;
         p.y = Math.max(4, w.homeY - 1);
@@ -4086,7 +4154,7 @@
       }
 
       checkPlayerPortalTouch();
-      updateCompanion(dt, activeGravity, activeJumpVel);
+      if (!BATTLE.on) updateCompanion(dt, activeGravity, activeJumpVel);
       if (NET.role === 'guest') NET.guestBoss(dt);
       else if (NET.role === 'host') NET.hostBoss(dt, now, updateFinsher);
       else updateFinsher(dt, now);
@@ -4408,7 +4476,7 @@
       }
 
       // Friendly Danither Astral Companion
-      drawDanitherCompanion(tileSize, now);
+      if (!BATTLE.on) drawDanitherCompanion(tileSize, now);
 
       // THE FINSHERS Boss & Projectiles in Dafinish
       if (isDafinish) {
@@ -4418,10 +4486,11 @@
 
       drawMobs(tileSize);
 
+      BATTLE.draw(tileSize);
       NET.drawOthers(tileSize);
 
       // Player Character
-      drawPlayer(tileSize);
+      if (!BATTLE.on || (!BATTLE.debug().me.out && BATTLE.debug().me.dead <= 0)) drawPlayer(tileSize);
 
       // Block & Astral Particles
       for (const pt of state.particles) {
@@ -4747,6 +4816,7 @@
       const dt = Math.min(0.05, Math.max(0.001, rawDt));
 
       if (NET.role || (!state.titleOpen && !state.quickMenuOpen)) update(dt, now);
+      else if (BATTLE.on) BATTLE.hud();
       render(now);
 
       requestAnimationFrame(gameLoop);
@@ -4779,6 +4849,7 @@
         if (state.titleOpen) return;
 
         if (e.code === 'KeyQ') {
+          if (BATTLE.on) return BATTLE.toggleShop();
           e.preventDefault();
           setQuickMenuOpen(!state.quickMenuOpen);
           return;
@@ -4871,7 +4942,7 @@
             if (!toggleDoor(state.mouse.tileX, state.mouse.tileY)) tryPlaceBlockAt(state.mouse.tileX, state.mouse.tileY);
           } else {
             state.mouse.leftDown = true;
-            if (!tryStrikeMobAtCursor()) tryStrikeFinsherAtCursor();
+            if (!BATTLE.strike() && !tryStrikeMobAtCursor()) tryStrikeFinsherAtCursor();
           }
         } else if (e.button === 2) {
           state.mouse.rightDown = true;
@@ -5210,6 +5281,7 @@
       }
 
       function wantedMood() {
+        if (BATTLE.on && !state.titleOpen) return BATTLE.sync().phase === 'play' ? 'boss' : 'dafinish';
         if (state.titleOpen) return 'day';
         if (state.currentDimension === DIMENSIONS.DAFINISH) return state.finsher.active && !state.finsher.defeated ? 'boss' : 'dafinish';
         if (state.currentDimension === DIMENSIONS.DANITHER) return 'danither';
@@ -5356,7 +5428,8 @@
         return {
           id: myId, name: myName, dim: state.currentDimension, x: p.x, y: p.y, facing: p.facing,
           walk: p.walkCycle, swing: p.attackSwing, ground: p.onGround,
-          item: slot && slot.count > 0 ? slot.block : BLOCK.AIR
+          item: slot && slot.count > 0 ? slot.block : BLOCK.AIR,
+          ...BATTLE.myFlags()
         };
       }
       function cleanInfo(i, id) {
@@ -5364,7 +5437,8 @@
           id, name: String(i.name || 'Player').slice(0, 14), dim: DIMS.includes(i.dim) ? i.dim : DIMS[0],
           x: num(i.x, 0, WORLD_WIDTH), y: num(i.y, 0, WORLD_HEIGHT), facing: i.facing < 0 ? -1 : 1,
           walk: num(i.walk, 0, 1e9), swing: num(i.swing, 0, 0.25), ground: Boolean(i.ground),
-          item: validId(i.item) ? i.item : BLOCK.AIR
+          item: validId(i.item) ? i.item : BLOCK.AIR,
+          team: [0, 1, 2, 3].includes(i.team) ? i.team : undefined, dead: Boolean(i.dead), out: Boolean(i.out)
         };
       }
 
@@ -5380,7 +5454,8 @@
           const f = state.finsher;
           broadcast({
             t: 'state',
-            players: [myInfo(), ...[...conns.values()].map((v) => v.info).filter(Boolean)],
+            players: [myInfo(), ...[...conns.values()].map((v) => v.info).filter(Boolean), ...BATTLE.botInfos()],
+            bw: BATTLE.sync(),
             time: state.timeOfDay, day: state.dayCount,
             boss: { active: f.active, defeated: f.defeated, hp: f.hp, x: f.x, y: f.y, vx: f.vx, vy: f.vy, facing: f.facing, state: f.state, tailPhase: f.tailPhase },
             shots: state.projectiles.map(({ x, y, vx, vy, r, life }) => ({ x, y, vx, vy, r, life }))
@@ -5434,7 +5509,7 @@
       // ---- Host ----
       async function host(how) {
         if (role) return;
-        if (how !== 'saved' && readSave() && !confirm('Replace your saved world with a new one?')) return;
+        if (how !== 'saved' && how !== 'battle' && readSave() && !confirm('Replace your saved world with a new one?')) return;
         if (opening) return;
         opening = true;
         status('Step 1 of 2: loading the online library…');
@@ -5468,12 +5543,15 @@
           clearTimeout(giveUp);
           opening = false;
           try {
-            if (how === 'saved') continueGame(); else newGame(how);
+            if (how === 'saved') continueGame(); else if (how !== 'battle') newGame(how);
           } catch (e) {
             return fail(`The world would not start: ${e.message}`);
           }
           role = 'host';
           myId = 0;
+          if (how === 'battle') {
+            try { BATTLE.open(true); } catch (e) { role = null; return fail(`The arena would not start: ${e.message}`); }
+          }
           begin();
           status('');
           showToast(`🌐 Room open! Your code is ${code}`);
@@ -5489,7 +5567,9 @@
             if (changes.length) broadcast({ t: 'blocks', changes });
             const id = nextId++;
             conns.set(c, { id, info: null, heard: Date.now() });
-            c.send({ t: 'welcome', id, mode: state.mode, seed: state.seed, worlds: state.worlds, time: state.timeOfDay, day: state.dayCount, defeated: state.finsher.defeated });
+            const battle = BATTLE.on ? BATTLE.welcomeFor([BATTLE.myFlags().team, ...[...conns.values()].map((v) => v.team)]) : null;
+            if (battle) conns.get(c).team = battle.team;
+            c.send({ t: 'welcome', battle, id, mode: state.mode, seed: state.seed, worlds: state.worlds, time: state.timeOfDay, day: state.dayCount, defeated: state.finsher.defeated });
           });
           c.on('data', (m) => fromGuest(c, m));
           c.on('close', () => drop(c));
@@ -5499,6 +5579,7 @@
         const g = conns.get(c);
         if (!g || !m) return;
         g.heard = Date.now();
+        if (m.t === 'bw') return BATTLE.message(m, g.id);
         if (m.t === 'summon' && state.mode === 'creative') {
           Object.assign(state.finsher, { active: true, defeated: false, hp: state.finsher.maxHp, state: 'hover', attackCooldown: 1.5 });
         }
@@ -5599,7 +5680,8 @@
         role = 'guest';
         document.body.classList.add('guest');
         myId = m.id;
-        newGame(m.mode === 'creative' ? 'creative' : 'adventure');
+        if (m.battle) BATTLE.join(m);
+        else newGame(m.mode === 'creative' ? 'creative' : 'adventure');
         state.seed = m.seed;
         for (const d of DIMS) {
           const w = m.worlds[d];
@@ -5615,12 +5697,17 @@
         state.player.shirt = COLORS[myId % 4];
         state.portalLock = true;
         centerCameraOnPlayer(1);
+        if (m.battle) {
+          state.player.shirt = BATTLE.TEAMS[m.battle.team].color;
+          BATTLE.joined();
+        }
         begin();
         status('');
         showToast(`🌐 Joined room ${code}!`);
       }
       function fromHost(m) {
         lastHeard = Date.now();
+        if (m.t === 'bw') return BATTLE.message(m, 0);
         if (m.t === 'blocks') applyChanges(m.changes);
         else if (m.t === 'win') reward();
         else if (m.t === 'state') {
@@ -5628,6 +5715,7 @@
           for (const i of m.players) if (i.id !== myId) others[i.id] = cleanInfo(i, i.id);
           state.timeOfDay = m.time;
           state.dayCount = m.day;
+          BATTLE.apply(m.bw);
           Object.assign(state.finsher, m.boss);
           state.projectiles = m.shots;
         }
@@ -5639,27 +5727,32 @@
         if (hostConn && hostConn.open) hostConn.send({ t: 'hit', dmg });
       }
 
-      function drawOthers(tileSize) {
+      function drawAvatar(o, tileSize) {
         const mine = state.player;
         const slot = state.hotbar[state.selectedSlot];
-        for (const o of Object.values(others)) {
-          if (o.dim !== state.currentDimension) continue;
-          state.player = { ...mine, x: o.x, y: o.y, facing: o.facing, walkCycle: o.walk, attackSwing: o.swing, onGround: o.ground, invulnTimer: 0, shirt: COLORS[o.id % 4] };
-          state.hotbar[state.selectedSlot] = { block: o.item, count: o.item ? 1 : 0 };
-          drawPlayer(tileSize);
-          state.player = mine;
-          state.hotbar[state.selectedSlot] = slot;
-          const x = (o.x + mine.w / 2 - state.camera.x) * tileSize;
-          const y = (o.y - state.camera.y) * tileSize - 8;
-          ctx.font = 'bold 12px "Courier New", monospace';
-          ctx.textAlign = 'center';
-          const w = ctx.measureText(o.name).width + 8;
-          ctx.fillStyle = 'rgba(8,12,24,0.75)';
-          ctx.fillRect(x - w / 2, y - 12, w, 16);
-          ctx.fillStyle = '#ffffff';
-          ctx.fillText(o.name, x, y);
-        }
+        const shirt = Number.isInteger(o.team) && BATTLE.on ? BATTLE.TEAMS[o.team].color : COLORS[o.id % 4];
+        state.player = { ...mine, x: o.x, y: o.y, facing: o.facing, walkCycle: o.walk, attackSwing: o.swing, onGround: o.ground, invulnTimer: 0, shirt };
+        state.hotbar[state.selectedSlot] = { block: o.item, count: o.item ? 1 : 0 };
+        drawPlayer(tileSize);
+        state.player = mine;
+        state.hotbar[state.selectedSlot] = slot;
+        const x = (o.x + mine.w / 2 - state.camera.x) * tileSize;
+        const y = (o.y - state.camera.y) * tileSize - 8;
+        ctx.font = 'bold 12px "Courier New", monospace';
+        ctx.textAlign = 'center';
+        const w = ctx.measureText(o.name).width + 8;
+        ctx.fillStyle = 'rgba(8,12,24,0.75)';
+        ctx.fillRect(x - w / 2, y - 12, w, 16);
+        ctx.fillStyle = BATTLE.on ? shirt : '#ffffff';
+        ctx.fillText(o.name, x, y);
       }
+      function drawOthers(tileSize) {
+        for (const o of Object.values(others)) if (o.dim === state.currentDimension && !o.dead && !o.out) drawAvatar(o, tileSize);
+      }
+
+      const send = (id, msg) => { for (const [c, g] of conns) if (g.id === id && c.open) c.send(msg); };
+      const toHost = (msg) => { if (hostConn && hostConn.open) hostConn.send(msg); };
+      const hostBattle = () => { myName = $('net-name').value.trim().slice(0, 14) || 'Player'; host('battle'); };
 
       function init() {
         const panel = $('net-panel');
@@ -5680,7 +5773,670 @@
 
       const close = () => { if (peer) peer.destroy(); };
 
-      return { close, init, hostBoss, guestBoss, summon, sendHit, defeatBoss, drawOthers, get role() { return role; }, get code() { return code; }, others: () => others };
+      return { drawAvatar, send, toHost, broadcast, hostBattle, close, init, hostBoss, guestBoss, summon, sendHit, defeatBoss, drawOthers, get role() { return role; }, get code() { return code; }, get id() { return myId; }, others: () => others };
+    })();
+
+    // --- Respawn Anchor Battles: protect your anchor, break theirs ---
+    const BATTLE = (() => {
+      const TEAMS = [
+        { name: 'Red', color: '#ef4444', wool: BLOCK.WOOL_RED, x0: 48, y: 46, side: 1 },
+        { name: 'Blue', color: '#3b82f6', wool: BLOCK.WOOL_BLUE, x0: 101, y: 46, side: -1 },
+        { name: 'Green', color: '#22c55e', wool: BLOCK.WOOL_GREEN, x0: 52, y: 32, side: 1 },
+        { name: 'Yellow', color: '#eab308', wool: BLOCK.WOOL_YELLOW, x0: 97, y: 32, side: -1 }
+      ];
+      const CENTER = { x0: 74, y: 39, w: 13 };
+      const VOID_Y = 58;
+      const SUDDEN_DEATH = 480;
+      const SWORDS = [{ name: 'Fists', dmg: 2 }, { name: 'Stone Sword', dmg: 3 }, { name: 'Iron Sword', dmg: 4 }, { name: 'Diamond Sword', dmg: 5 }];
+      const $ = (id) => document.getElementById(id);
+
+      let on = false;
+      let m = null; // match shared by everyone: phase, time, teams, winner
+      let me = null; // this player's own team, money and upgrades
+      let base = null; // map blocks that cannot be broken
+      let bots = [];
+      let clock = 0, checkAt = 0;
+
+      const anchorPos = (t) => ({ x: TEAMS[t].side > 0 ? TEAMS[t].x0 + 2 : TEAMS[t].x0 + 9, y: TEAMS[t].y - 1 });
+      const spawnPos = (t) => ({ x: TEAMS[t].x0 + (TEAMS[t].side > 0 ? 4 : 7) + 0.1, y: TEAMS[t].y - 1.8 });
+      const grid = () => state.worlds[DIMENSIONS.OVERWORLD].grid;
+      const anchorAlive = (t) => { const a = anchorPos(t); return grid()[a.y][a.x] === BLOCK.ANCHOR; };
+      const teamAt = (tx, ty) => TEAMS.findIndex((_, t) => anchorPos(t).x === tx && anchorPos(t).y === ty);
+      const host = () => NET.role !== 'guest';
+      const myId = () => NET.id;
+
+      function buildArena() {
+        generateWorld(1234);
+        const g = createEmptyWorldGrid();
+        const island = (x0, y, w, top, fill) => {
+          for (let i = 0; i < w; i++) {
+            g[y][x0 + i] = top;
+            g[y + 1][x0 + i] = fill;
+            if (i > 0 && i < w - 1) g[y + 2][x0 + i] = BLOCK.STONE;
+            if (i > 2 && i < w - 3) g[y + 3][x0 + i] = BLOCK.STONE;
+          }
+        };
+        for (const t of TEAMS) {
+          island(t.x0, t.y, 12, BLOCK.GRASS, BLOCK.DIRT);
+          g[t.y - 1][t.x0 + (t.side > 0 ? 0 : 11)] = BLOCK.TORCH;
+        }
+        island(CENTER.x0, CENTER.y, CENTER.w, BLOCK.STONE_BRICK !== undefined ? BLOCK.STONE_BRICK : BLOCK.STONE, BLOCK.STONE);
+        base = g.map((row) => row.map(Boolean));
+        for (const t of m.teams) {
+          const a = anchorPos(t);
+          g[a.y][a.x] = BLOCK.ANCHOR;
+        }
+        const w = state.worlds[DIMENSIONS.OVERWORLD];
+        w.grid = g;
+        w.walls = createEmptyWorldGrid();
+        w.surface = null;
+      }
+
+      function freshPlayer(team) {
+        me = { team, iron: 0, gold: 0, diamond: 0, sword: 0, armor: 0, dead: 0, out: false, acc: { iron: 0, gold: 0, diamond: 0 } };
+        state.hotbar = Array.from({ length: 9 }, () => ({ block: BLOCK.AIR, count: 0 }));
+        state.hotbar[0] = { block: TEAMS[team].wool, count: 24 };
+        state.selectedSlot = 0;
+        state.pickTier = 1;
+        state.player.shirt = TEAMS[team].color;
+        renderHotbar();
+      }
+
+      function toSpawn() {
+        const s = spawnPos(me.team);
+        Object.assign(state.player, { x: s.x, y: s.y, vx: 0, vy: 0, hp: state.player.maxHp, invulnTimer: 2, fallStartY: s.y, facing: TEAMS[me.team].side });
+        centerCameraOnPlayer(1);
+      }
+
+      // Shared setup for the solo game, the host and anyone joining
+      function prepare() {
+        on = true;
+        state.mode = 'battle';
+        document.body.classList.remove('adventure');
+        document.body.classList.add('battle');
+        state.flying = false;
+        state.mobs = [];
+        state.seen = {};
+        state.currentDimension = DIMENSIONS.OVERWORLD;
+        state.timeOfDay = 0.36;
+        state.started = true;
+        state.finsher.active = false;
+        state.finsher.defeated = true;
+        state.projectiles = [];
+        state.droppedItems = [];
+        bots = [];
+        clock = 0;
+        updateDimensionHud();
+        $('bw-end').classList.add('hidden');
+      }
+
+      function settings() {
+        return { teams: Number($('bw-teams').value), easy: $('bw-level').value === 'easy' };
+      }
+
+      // Open an arena. Solo starts after a countdown; online waits for the host
+      function open(lobby, opts = settings()) {
+        saveGame();
+        prepare();
+        m = { phase: lobby ? 'lobby' : 'count', time: lobby ? 0 : 3, teams: [0, 1, 2, 3], winner: null, wanted: opts.teams, easy: opts.easy, humans: 1 };
+        buildArena();
+        freshPlayer(0);
+        toSpawn();
+        setTitle(false);
+        if (!lobby) start();
+      }
+
+      // Host/solo: decide the teams, place anchors and fill empty seats with bots
+      function start() {
+        const humans = NET.role ? Object.values(NET.others()).filter((o) => o.id < 100 && Number.isInteger(o.team)) : [];
+        const used = [me.team, ...humans.map((o) => o.team)];
+        const want = Math.max(m.wanted, used.length);
+        const teams = [...used];
+        for (let t = 0; teams.length < want && t < 4; t++) if (!teams.includes(t)) teams.push(t);
+        m.teams = teams.sort();
+        buildArena();
+        bots = m.teams.filter((t) => !used.includes(t)).map((t) => newBot(t));
+        freshPlayer(me.team);
+        toSpawn();
+        m.phase = 'count';
+        m.time = 3;
+        m.winner = null;
+        $('bw-end').classList.add('hidden');
+        if (NET.role === 'host') NET.broadcast({ t: 'bw', k: 'start', teams: m.teams });
+      }
+
+      function newBot(team) {
+        const s = spawnPos(team);
+        return { id: 100 + team, team, x: s.x, y: s.y, w: 0.65, h: 1.75, vx: 0, vy: 0, onGround: false, hp: 12, facing: TEAMS[team].side, walk: 0, swing: 0, blocks: 24, dead: 0, out: false, attackCd: 1, placeCd: 0, mine: 0, mineAt: '', stun: 0, protect: 2, still: 0, lastX: s.x, lastY: s.y, wander: 0 };
+      }
+
+      // Everyone fighting, in one list
+      function actors() {
+        const mine = { id: myId(), team: me.team, x: state.player.x, y: state.player.y, dead: me.dead > 0, out: me.out };
+        return [mine, ...Object.values(NET.others()).filter((o) => o.id < 100 && Number.isInteger(o.team)), ...bots.map((b) => ({ ...b, dead: b.dead > 0 }))];
+      }
+
+      // ---- Damage ----
+      function hurt(dmg, dir) {
+        const p = state.player;
+        if (!on || m.phase !== 'play' || me.dead > 0 || me.out || p.invulnTimer > 0) return;
+        const real = Math.max(1, dmg - me.armor);
+        p.hp -= real;
+        p.invulnTimer = 0.5;
+        p.vx = dir * 11;
+        p.vy = -7;
+        sound.playerHurt();
+        spawnFloatingText(p.x + p.w / 2, p.y - 0.3, `-${real}`, '#f87171');
+        if (p.hp <= 0) die();
+      }
+      function die() {
+        if (me.dead > 0 || me.out) return;
+        state.player.hp = 0;
+        state.mouse.leftDown = false;
+        if (anchorAlive(me.team)) {
+          me.dead = 4;
+          showToast('💀 You fell! Respawning…');
+        } else {
+          me.out = true;
+          showToast('☠️ Your anchor is gone. You are out!');
+        }
+      }
+      function hurtBot(b, dmg, dir) {
+        if (b.dead > 0 || b.out || b.protect > 0 || m.phase !== 'play') return;
+        b.hp -= Math.max(1, dmg);
+        b.vx = dir * 9;
+        b.vy = -7;
+        b.stun = 0.3;
+        b.step = null;
+        b.kinematic = false;
+        spawnFloatingText(b.x + b.w / 2, b.y - 0.3, `-${dmg}`, '#fde047');
+        if (b.hp <= 0) killBot(b);
+      }
+      function killBot(b) {
+        spawnBlockParticles(b.x + 0.3, b.y + 0.8, TEAMS[b.team].wool, 16);
+        if (anchorAlive(b.team)) b.dead = 4;
+        else {
+          b.out = true;
+          showToast(`☠️ ${TEAMS[b.team].name} is eliminated!`);
+        }
+      }
+
+      // Left-click on an enemy in reach
+      function strike() {
+        if (!on || me.dead > 0 || me.out || !m) return false;
+        const t = getTileSize();
+        const wx = state.camera.x + state.mouse.screenX / t;
+        const wy = state.camera.y + state.mouse.screenY / t;
+        const p = state.player;
+        const target = actors().find((a) => a.id !== myId() && a.team !== me.team && !a.dead && !a.out &&
+          wx > a.x - 0.35 && wx < a.x + 1 && wy > a.y - 0.3 && wy < a.y + 2.05 && Math.hypot(a.x - p.x, a.y - p.y) < 3.6);
+        if (!target) return false;
+        p.attackSwing = 0.25;
+        if (p.attackCooldown > 0 || m.phase !== 'play') return true;
+        p.attackCooldown = 0.45;
+        sound.bossHit();
+        const dir = Math.sign(target.x - p.x) || p.facing;
+        const dmg = SWORDS[me.sword].dmg;
+        if (NET.role === 'guest') NET.toHost({ t: 'bw', k: 'hit', id: target.id, dmg, dir });
+        else if (target.id >= 100) hurtBot(bots.find((b) => b.id === target.id), dmg, dir);
+        else NET.send(target.id, { t: 'bw', k: 'hurt', dmg, dir });
+        return true;
+      }
+
+      // ---- Building rules ----
+      function canBreak(tx, ty, id) {
+        if (!on) return true;
+        if (me.dead > 0 || me.out || m.phase !== 'play') return false;
+        if (id === BLOCK.ANCHOR) {
+          const team = teamAt(tx, ty);
+          if (team === me.team) return false;
+          if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dy]) => !isSolidAt(tx + dx, ty + dy))) return false;
+          return true;
+        }
+        return !base[ty][tx];
+      }
+      function canPlace() {
+        return !on || (me.dead <= 0 && !me.out && m.phase === 'play');
+      }
+
+      // ---- Bots ----
+      function botSword() {
+        const t = m.time / (m.easy ? 1.6 : 1);
+        return t > 300 ? 3 : t > 150 ? 2 : t > 60 ? 1 : 0;
+      }
+      function placeAt(x, y, team) {
+        if (x < 0 || x >= WORLD_WIDTH || y < 1 || y >= VOID_Y - 4 || grid()[y][x] !== BLOCK.AIR) return false;
+        if (actors().some((a) => !a.dead && !a.out && rectsOverlap(a.x, a.y, 0.65, 1.75, x, y, 1, 1))) return false;
+        grid()[y][x] = TEAMS[team].wool;
+        return true;
+      }
+      const busy_ = (b) => b.swing > 0;
+      // Returns true while still chipping at a block
+      function botMine(b, x, y, dt) {
+        const id = grid()[y] && grid()[y][x];
+        if (!id || (id !== BLOCK.ANCHOR && base[y][x])) return false;
+        const key = `${x},${y}`;
+        if (b.mineAt !== key) { b.mineAt = key; b.mine = 0; }
+        b.mine += dt;
+        b.swing = 0.2;
+        b.facing = Math.sign(x + 0.5 - (b.x + b.w / 2)) || b.facing;
+        if (b.mine >= (BLOCK_INFO[id].hardness + 0.25) * (m.easy ? 1.6 : 1)) {
+          spawnBlockParticles(x + 0.5, y + 0.5, id === BLOCK.ANCHOR ? BLOCK.DIAMOND_BLOCK : id, 14);
+          grid()[y][x] = BLOCK.AIR;
+          b.mine = 0;
+        }
+        return true;
+      }
+
+      function thinkBot(b, dt) {
+        b.attackCd -= dt;
+        b.placeCd -= dt;
+        b.stun -= dt;
+        b.protect -= dt;
+        b.swing = Math.max(0, b.swing - dt);
+        if (b.out) return;
+        if (b.dead > 0) {
+          b.dead -= dt;
+          if (b.dead <= 0) {
+            const s = spawnPos(b.team);
+            Object.assign(b, { step: null, kinematic: false, x: s.x, y: s.y, vx: 0, vy: 0, hp: 12, protect: 2, dead: 0, blocks: 24, leg: 0, target: undefined, lost: 0 });
+          }
+          return;
+        }
+        const home = TEAMS[b.team];
+        const atHome = b.x > home.x0 - 1 && b.x < home.x0 + 12 && Math.abs(b.y + b.h - home.y) < 2;
+        b.blocks = Math.min(48, b.blocks + dt * (atHome ? 5 : 0.8));
+
+        const cx = b.x + b.w / 2;
+        const foes = actors().filter((a) => a.team !== b.team && !a.dead && !a.out);
+        const near = foes.find((a) => Math.abs(a.x - b.x) < 1.7 && Math.abs(a.y - b.y) < 1.8);
+        if (near) {
+          b.facing = Math.sign(near.x - b.x) || b.facing;
+          if (b.attackCd <= 0) {
+            b.attackCd = m.easy ? 1.3 : 0.8;
+            b.swing = 0.25;
+            const dmg = SWORDS[botSword()].dmg;
+            if (near.id === myId()) hurt(dmg, b.facing);
+            else if (near.id >= 100) hurtBot(bots.find((o) => o.id === near.id), dmg, b.facing);
+            else NET.send(near.id, { t: 'bw', k: 'hurt', dmg, dir: b.facing });
+          }
+        }
+
+        // Where to go: enemy anchor first, then whoever is left
+        const targets = m.teams.filter((t) => t !== b.team && anchorAlive(t));
+        const left = foes.map((a) => a.team);
+        const options = targets.length ? targets : left;
+        const away = (t) => Math.hypot(anchorPos(t).x - b.x, anchorPos(t).y - b.y);
+        if (b.target === undefined || !options.includes(b.target)) {
+          b.target = [...options].sort((x, y) => away(x) - away(y))[0];
+          b.leg = 0;
+        }
+        const feetRow = Math.floor(b.y + b.h + 0.05);
+        let goal = null;
+        if (b.target !== undefined) {
+          // Route: middle island, then the near edge of theirs, then the anchor
+          const T = TEAMS[b.target];
+          const onMid = cx > CENTER.x0 && cx < CENTER.x0 + CENTER.w && feetRow === CENTER.y;
+          const edge = T.side > 0 ? T.x0 + 10.5 : T.x0 + 1.5;
+          if (b.leg === 0 && onMid && b.onGround) b.leg = 1;
+          if (b.leg === 1 && Math.abs(cx - edge) < 1.5 && feetRow === T.y && b.onGround) b.leg = 2;
+          if (b.leg === 0) goal = { x: cx < 80 ? CENTER.x0 + 1.5 : CENTER.x0 + CENTER.w - 1.5, row: CENTER.y };
+          else if (b.leg === 1) goal = { x: edge, row: T.y };
+          else if (targets.length) goal = { x: anchorPos(b.target).x + 0.5, row: T.y, anchor: anchorPos(b.target) };
+          else {
+            const prey = foes.find((a) => a.team === b.target);
+            goal = { x: prey.x + 0.33, row: Math.floor(prey.y + 1.8) };
+          }
+        }
+        const chase = foes.find((a) => Math.hypot(a.x - b.x, a.y - b.y) < 5);
+        if (chase) goal = { x: chase.x + 0.33, row: Math.floor(chase.y + 1.8) };
+        // bots stock up at home first, so you have time to build a defense
+        if (atHome && (b.blocks < (m.easy ? 36 : 28) || m.time < (m.easy ? 90 : 50))) {
+          goal = { x: spawnPos(b.team).x + 0.3, row: home.y };
+          b.leg = 0;
+        }
+        if (!goal) { b.vx = 0; return; }
+
+        // Truly lost: head home and try again
+        if (atHome || busy_(b) || near) b.lost = 0;
+        else b.lost = (b.lost || 0) + dt;
+        if (Math.abs(b.x - b.farX) > 4 || b.farX === undefined) { b.farX = b.x; b.lost = 0; }
+        if (b.lost > 15) {
+          Object.assign(b, spawnPos(b.team), { step: null, kinematic: false, vx: 0, vy: 0, lost: 0, leg: 0, target: undefined, blocks: 40 });
+          return;
+        }
+
+        const dx = goal.x - cx;
+        const dir = Math.sign(dx) || 1;
+        const col = Math.floor(cx);
+        const row = Math.floor(b.y + b.h + 0.05); // the block row underfoot
+        let move = Math.abs(dx) > 0.3 ? dir : 0;
+        let busy = false;
+
+        if (goal.anchor && Math.abs(dx) < 2.6 && Math.abs(goal.anchor.y - (row - 1)) <= 2) {
+          const a = goal.anchor;
+          const open_ = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, y]) => !isSolidAt(a.x + x, a.y + y));
+          busy = open_ ? botMine(b, a.x, a.y, dt) : [[0, -1], [-dir, 0], [dir, 0]].some(([x, y]) => botMine(b, a.x + x, a.y + y, dt));
+          if (busy) move = 0;
+        }
+
+        walkBot(b, goal, busy, dt);
+      }
+
+      // Bots advance one block at a time, bridging or making stairs as they go
+      function walkBot(b, goal, busy, dt) {
+        b.kinematic = false;
+        if (b.stun > 0) { b.step = null; return; } // knocked back: physics takes over
+        const cx = b.x + b.w / 2;
+        if (busy) { b.vx = 0; b.walk = 0; return; }
+
+        if (!b.step) {
+          if (!b.onGround) { b.vx = 0; return; } // falling
+          const row = Math.floor(b.y + b.h + 0.05);
+          let col = Math.floor(cx);
+          if (!isSolidAt(col, row)) col = isSolidAt(Math.floor(b.x), row) ? Math.floor(b.x) : Math.floor(b.x + b.w);
+          if (!isSolidAt(col, row)) return;
+          b.vx = 0;
+          const dx = goal.x - cx;
+          if (Math.abs(dx) <= 0.55 && row === goal.row) { b.kinematic = true; b.walk = 0; return; }
+          const dir = Math.sign(dx) || 1;
+          const nc = col + dir;
+          let nr = row;
+          if (isSolidAt(nc, row - 1) && !isSolidAt(nc, row - 2) && goal.row <= row) nr = row - 1;
+          else if (!isSolidAt(nc, row)) nr = row + Math.sign(goal.row - row);
+          b.facing = dir;
+          // clear any placed block that is in the way of its body
+          for (const y of [nr - 1, nr - 2]) {
+            if (!isSolidAt(nc, y)) continue;
+            b.kinematic = true;
+            b.walk = 0;
+            if (!botMine(b, nc, y, dt)) b.stun = 0.2;
+            return;
+          }
+          if (!isSolidAt(nc, nr)) {
+            b.kinematic = true;
+            if (b.blocks < 1 || b.placeCd > 0) { b.walk = 0; return; }
+            if (!placeAt(nc, nr, b.team)) return;
+            b.blocks--;
+            b.placeCd = m.easy ? 0.3 : 0.18;
+          }
+          b.step = { col: nc, row: nr };
+        }
+
+        const { col, row } = b.step;
+        if (!isSolidAt(col, row)) { b.step = null; return; } // someone broke the bridge
+        b.kinematic = true;
+        const tx = col + 0.5 - b.w / 2;
+        const ty = row - b.h - 0.001;
+        const speed = (m.easy ? 3.6 : 4.8) * dt;
+        b.x += Math.max(-speed, Math.min(speed, tx - b.x));
+        b.y += Math.max(-speed * 2, Math.min(speed * 2, ty - b.y));
+        b.walk += dt * 11;
+        b.vx = 0;
+        b.vy = 0;
+        b.onGround = true;
+        if (Math.abs(tx - b.x) < 0.05 && Math.abs(ty - b.y) < 0.05) b.step = null;
+      }
+
+      // ---- Frame update ----
+      function update(dt) {
+        if (!on) return;
+        state.timeOfDay = 0.36;
+        const p = state.player;
+        if (host()) {
+          if (m.phase === 'count') {
+            m.time -= dt;
+            if (m.time <= 0) { m.phase = 'play'; m.time = 0; showToast('⚔️ Fight! Protect your anchor.'); }
+          } else if (m.phase === 'play') m.time += dt;
+        }
+        if (m.phase === 'count' || m.phase === 'lobby') {
+          // Wait on your own island until the match begins
+          const s = spawnPos(me.team);
+          if (p.y > TEAMS[me.team].y + 3 || Math.abs(p.x - s.x) > 9) toSpawn();
+        }
+        if (me.out) {
+          p.y = Math.min(p.y, 36);
+        } else if (me.dead > 0) {
+          me.dead -= dt;
+          Object.assign(p, spawnPos(me.team), { vx: 0, vy: 0 });
+          if (me.dead <= 0) {
+            if (anchorAlive(me.team)) { me.dead = 0; toSpawn(); }
+            else { me.dead = 0; me.out = true; }
+          }
+        } else if (p.y > VOID_Y) {
+          if (m.phase === 'play') die();
+          else toSpawn();
+        }
+
+        // Generators: iron and gold at your base, diamonds in the middle
+        if (m.phase === 'play' && me.dead <= 0 && !me.out) {
+          const home = TEAMS[me.team];
+          const feet = p.y + p.h;
+          me.acc.iron += dt / 1.2;
+          me.acc.gold += dt / 7;
+          me.acc.diamond = Math.min(4, me.acc.diamond + dt / 6);
+          const atHome = p.x > home.x0 - 1 && p.x < home.x0 + 12 && Math.abs(feet - home.y) < 2.5;
+          const atMid = p.x > CENTER.x0 - 1 && p.x < CENTER.x0 + CENTER.w && Math.abs(feet - CENTER.y) < 2.5;
+          me.acc.iron = Math.min(40, me.acc.iron);
+          me.acc.gold = Math.min(8, me.acc.gold);
+          for (const [kind, ok] of [['iron', atHome], ['gold', atHome], ['diamond', atMid]]) {
+            const n = Math.floor(me.acc[kind]);
+            if (ok && n >= 1) { me[kind] += n; me.acc[kind] -= n; sound.playTone(520, 760, 0.07, 'triangle', 0.03); renderShop(); }
+          }
+          if (!anchorAlive(me.team) && !me.warned) { me.warned = true; showToast('💥 Your anchor was destroyed! No more respawns.'); sound.bossDefeat(); }
+        }
+
+        if (!host()) return;
+        if (m.phase === 'play') {
+          for (const b of bots) {
+            thinkBot(b, dt);
+            if (b.dead > 0 || b.out) continue;
+            if (!b.kinematic) {
+              moveEntityWithCollisions(b, dt, true, false, GRAVITY_OVERWORLD);
+              if (b.stun <= 0) b.vx = 0;
+            }
+            if (b.y > VOID_Y) killBot(b);
+          }
+          clock += dt;
+          if (m.time > SUDDEN_DEATH + 150) finish(-1);
+          if (m.time > SUDDEN_DEATH && m.teams.some(anchorAlive)) {
+            for (const t of m.teams) { const a = anchorPos(t); grid()[a.y][a.x] = BLOCK.AIR; }
+            showToast('💥 Sudden death! All anchors exploded.');
+          }
+          checkAt -= dt;
+          if (checkAt <= 0) {
+            checkAt = 0.5;
+            const all = actors();
+            const alive = m.teams.filter((t) => {
+              const members = all.filter((a) => a.team === t);
+              return members.some((a) => !a.out) && (anchorAlive(t) || members.some((a) => !a.out && !a.dead));
+            });
+            if (alive.length <= 1 && clock > 1) finish(alive.length ? alive[0] : -1);
+          }
+        }
+      }
+
+      function finish(winner) {
+        m.phase = 'over';
+        m.winner = winner;
+        showEnd();
+      }
+      function showEnd() {
+        const won = m.winner === me.team;
+        $('bw-end-title').textContent = m.winner < 0 ? 'DRAW' : won ? '🏆 VICTORY!' : `${TEAMS[m.winner].name.toUpperCase()} TEAM WINS`;
+        $('bw-again').classList.toggle('hidden', !host());
+        $('bw-end').classList.remove('hidden');
+        state.mouse.leftDown = state.mouse.rightDown = false;
+        if (won) sound.bossDefeat();
+      }
+
+      // ---- Shop ----
+      const SHOP = [
+        { label: '16 Wool', cost: ['iron', 4], give: () => TEAMS[me.team].wool, n: 16 },
+        { label: '8 Planks', cost: ['iron', 10], give: () => BLOCK.PLANKS, n: 8 },
+        { label: '8 Bricks (strong)', cost: ['gold', 3], give: () => BLOCK.BRICK, n: 8 },
+        { label: '4 Obsidian (very strong)', cost: ['diamond', 2], give: () => BLOCK.OBSIDIAN, n: 4 },
+        { label: 'Stone Sword', cost: ['iron', 10], sword: 1 },
+        { label: 'Iron Sword', cost: ['gold', 6], sword: 2 },
+        { label: 'Diamond Sword', cost: ['diamond', 4], sword: 3 },
+        { label: 'Armor (-1 damage)', cost: ['gold', 8], armor: 1 },
+        { label: 'Better Pickaxe', cost: ['iron', 14], pick: 2 },
+        { label: 'Diamond Pickaxe', cost: ['gold', 6], pick: 3 },
+        { label: 'Healing Apple (full health)', cost: ['gold', 2], heal: true }
+      ];
+      const owned = (i) => (i.sword && me.sword >= i.sword) || (i.armor && me.armor >= i.armor) || (i.pick && state.pickTier >= i.pick);
+      function buy(i) {
+        const [kind, price] = i.cost;
+        if (!on || me.dead > 0 || me.out || owned(i) || me[kind] < price) return;
+        me[kind] -= price;
+        if (i.give) addBlockToInventory(i.give(), i.n);
+        if (i.sword) me.sword = i.sword;
+        if (i.armor) me.armor = i.armor;
+        if (i.pick) state.pickTier = i.pick;
+        if (i.heal) state.player.hp = state.player.maxHp;
+        sound.craft();
+        renderShop();
+      }
+      function renderShop() {
+        const box = $('bw-shop-items');
+        if (!me || $('bw-shop').classList.contains('hidden')) return;
+        $('bw-wallet').textContent = `Iron ${me.iron} · Gold ${me.gold} · Diamond ${me.diamond}`;
+        if (!box.children.length) {
+          SHOP.forEach((i) => {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'pixel-btn';
+            b.addEventListener('click', () => buy(i));
+            box.appendChild(b);
+          });
+        }
+        SHOP.forEach((i, n) => {
+          const b = box.children[n];
+          b.textContent = owned(i) ? `✓ ${i.label}` : `${i.label}: ${i.cost[1]} ${i.cost[0]}`;
+          b.disabled = owned(i) || me[i.cost[0]] < i.cost[1];
+        });
+      }
+      function toggleShop(force) {
+        const el = $('bw-shop');
+        el.classList.toggle('hidden', force === undefined ? undefined : !force);
+        state.mouse.leftDown = state.mouse.rightDown = false;
+        renderShop();
+      }
+
+      // ---- Online messages ----
+      function message(msg, from) {
+        if (!on) return;
+        if (host()) {
+          if (msg.k !== 'hit' || m.phase !== 'play') return;
+          const dmg = Math.max(0, Math.min(5, Number(msg.dmg) || 0));
+          const dir = msg.dir < 0 ? -1 : 1;
+          if (msg.id >= 100) { const b = bots.find((o) => o.id === msg.id); if (b) hurtBot(b, dmg, dir); }
+          else if (msg.id === 0) hurt(dmg, dir);
+          else NET.send(msg.id, { t: 'bw', k: 'hurt', dmg, dir });
+        } else if (msg.k === 'hurt') hurt(msg.dmg, msg.dir);
+        else if (msg.k === 'start') {
+          m.teams = msg.teams;
+          base = base || [];
+          const late = !m.teams.includes(me.team);
+          freshPlayer(me.team);
+          me.out = late;
+          toSpawn();
+          $('bw-end').classList.add('hidden');
+        }
+      }
+      // What the host tells everyone about the match
+      const sync = () => (on ? { phase: m.phase, time: m.time, teams: m.teams, winner: m.winner } : null);
+      function apply(data) {
+        if (!on || !data) return;
+        const was = m.phase;
+        Object.assign(m, { phase: data.phase, time: data.time, teams: data.teams, winner: data.winner });
+        if (m.phase === 'over' && was !== 'over') showEnd();
+      }
+      const botInfos = () => bots.map((b) => ({ id: b.id, name: `${TEAMS[b.team].name} Bot`, team: b.team, dim: DIMENSIONS.OVERWORLD, x: b.x, y: b.y, facing: b.facing, walk: b.walk, swing: b.swing, ground: b.onGround, item: BLOCK.AIR, dead: b.dead > 0, out: b.out }));
+      const myFlags = () => (on ? { team: me.team, dead: me.dead > 0, out: me.out } : {});
+
+      // A joining player gets the map from the host, then sets up their side here
+      function join(welcome) {
+        const info = welcome.battle;
+        prepare();
+        m = { ...info.match, wanted: 2, easy: false };
+        buildArena(); // for the unbreakable-block map; the host's blocks replace it next
+        freshPlayer(info.team);
+        me.out = m.phase !== 'lobby';
+      }
+      function joined() {
+        toSpawn();
+        setTitle(false);
+        if (me.out) showToast('A match is already running. You can watch until the next one.');
+      }
+      const welcomeFor = (taken) => ({ match: sync(), team: [0, 1, 2, 3].find((t) => !taken.includes(t)) || 0 });
+
+      // ---- Drawing ----
+      function draw(tileSize) {
+        if (!on) return;
+        const sx = (x) => (x - state.camera.x) * tileSize;
+        const sy = (y) => (y - state.camera.y) * tileSize;
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 11px "Courier New", monospace';
+        for (const t of m.teams) {
+          const a = anchorPos(t);
+          if (!anchorAlive(t)) continue;
+          ctx.fillStyle = TEAMS[t].color;
+          ctx.fillRect(sx(a.x) + tileSize * 0.15, sy(a.y) + tileSize * 0.1, tileSize * 0.7, tileSize * 0.1);
+          ctx.fillText(t === me.team ? 'YOUR ANCHOR' : `${TEAMS[t].name} anchor`, sx(a.x + 0.5), sy(a.y) - 6);
+        }
+        const gems = (x, y, color, label) => {
+          const bob = Math.sin(performance.now() / 300 + x) * 3;
+          ctx.fillStyle = color;
+          ctx.fillRect(sx(x) - 6, sy(y) - 16 + bob, 12, 12);
+          ctx.fillStyle = 'rgba(255,255,255,0.6)';
+          ctx.fillRect(sx(x) - 3, sy(y) - 13 + bob, 4, 4);
+          ctx.fillStyle = '#fff';
+          ctx.fillText(label, sx(x), sy(y) - 22);
+        };
+        for (const t of m.teams) gems(TEAMS[t].x0 + 6, TEAMS[t].y, '#e5e7eb', 'iron · gold');
+        gems(CENTER.x0 + 6.5, CENTER.y, '#22d3ee', 'diamonds');
+        if (NET.role !== 'guest') for (const b of botInfos()) if (!b.dead && !b.out) NET.drawAvatar(b, tileSize);
+      }
+
+      function hud() {
+        if (!on) return;
+        const mm = Math.floor(m.time / 60);
+        const ss = String(Math.floor(m.time % 60)).padStart(2, '0');
+        const rows = m.teams.map((t) => {
+          const gone = actors().filter((a) => a.team === t).every((a) => a.out);
+          return `<span style="color:${TEAMS[t].color}">${TEAMS[t].name}${t === me.team ? ' (you)' : ''}: ${anchorAlive(t) ? '⚓ anchor up' : gone ? '☠️ out' : '💥 no anchor'}</span>`;
+        }).join('<br>');
+        const head = m.phase === 'lobby' ? (host() ? `Room ${NET.code}. Press Enter or tap Start.` : 'Waiting for the host to start…')
+          : m.phase === 'count' ? `Starting in ${Math.ceil(m.time)}…`
+          : me.out ? 'You are out. Watching.' : me.dead > 0 ? `Respawning in ${Math.ceil(me.dead)}…` : `${mm}:${ss} · anchors explode at 8:00`;
+        const html = `<b>⚓ ${head}</b>${rows}<br>Iron ${me.iron} · Gold ${me.gold} · Diamond ${me.diamond}<br>${SWORDS[me.sword].name}${me.armor ? ' · Armor' : ''}<br><span>Q shop · right-click to bridge</span>`;
+        const el = $('quest');
+        if (el.dataset.v !== html) { el.dataset.v = html; el.innerHTML = html; }
+        $('bw-start').classList.toggle('hidden', !(m.phase === 'lobby' && host()));
+      }
+
+      function init() {
+        $('btn-battle').addEventListener('click', () => $('bw-panel').classList.toggle('hidden'));
+        $('btn-bw-solo').addEventListener('click', () => open(false));
+        $('btn-bw-host').addEventListener('click', () => NET.hostBattle());
+        $('bw-start').addEventListener('click', () => { if (m && m.phase === 'lobby') start(); });
+        $('bw-again').addEventListener('click', () => {
+          if (NET.role) {
+            // Back to the lobby so late friends can take part
+            m.phase = 'lobby';
+            start();
+          } else open(false, { teams: m.wanted, easy: m.easy });
+        });
+        $('bw-quit').addEventListener('click', () => location.reload());
+        $('bw-shop-close').addEventListener('click', () => toggleShop(false));
+        window.addEventListener('keydown', (e) => {
+          if (on && e.code === 'Enter' && m.phase === 'lobby' && host() && e.target.tagName !== 'INPUT') start();
+          if (on && e.code === 'Escape') toggleShop(false);
+        });
+      }
+
+      return { init, open, update, draw, hud, strike, canBreak, canPlace, hurt, message, sync, apply, botInfos, myFlags, join, joined, welcomeFor, toggleShop, anchorAlive, TEAMS, get on() { return on; }, debug: () => ({ m, me, bots }) };
     })();
 
     // --- Cinematic opening ---
@@ -5948,7 +6704,7 @@
       };
       FONT[2] = '01110100010000100010001000100011111';
       function blockTitle(t) {
-        const lines = ['2D MINECRAFT', 'SIMULATOR'];
+        const lines = ['2D MINCRAFT', 'SIMULATOR'];
         const cell = Math.floor(Math.min((W * 0.9) / 72, (H * 0.34) / 16));
         const top = H * 0.2;
         let n = 0;
@@ -6125,6 +6881,7 @@
       setTitle(true);
       MUSIC.init();
       NET.init();
+      BATTLE.init();
       playIntro();
       requestAnimationFrame(gameLoop);
     });
